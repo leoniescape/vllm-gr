@@ -529,18 +529,24 @@ def test_hybrid_user_kv_keeps_deployment_limits(
         validate_user_kv_startup(config, CudaGRPlatform())
 
 
-def test_hybrid_user_kv_rejects_decode_graphs(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(  # type: ignore[misc]
+    ("prefill", "decode"), [(False, True), (True, False), (True, True)]
+)
+def test_hybrid_user_kv_accepts_cuda_graphs(
+    monkeypatch: pytest.MonkeyPatch, prefill: bool, decode: bool
+) -> None:
     from vllm.config import CompilationMode, CUDAGraphMode
 
-    config = _user_kv_config(monkeypatch, deployment={"beam_graph_enabled": True})
-    config.compilation_config = SimpleNamespace(
-        mode=CompilationMode.NONE, cudagraph_mode=CUDAGraphMode.NONE
+    config = _user_kv_config(
+        monkeypatch,
+        deployment={"prefill_graph_enabled": prefill, "beam_graph_enabled": decode},
     )
-    # Eager mode takes precedence over the Beam graph switch.
-    validate_user_kv_startup(config, CudaGRPlatform())
     config.model_config.enforce_eager = False
-    with pytest.raises(ValueError, match="User KV requires enforce_eager=True"):
-        validate_user_kv_startup(config, CudaGRPlatform())
+    config.compilation_config = SimpleNamespace(
+        mode=CompilationMode.NONE,
+        cudagraph_mode=CUDAGraphMode.PIECEWISE if prefill else CUDAGraphMode.NONE,
+    )
+    validate_user_kv_startup(config, CudaGRPlatform())
 
 
 def test_hybrid_user_kv_allows_larger_batches_for_other_requests(

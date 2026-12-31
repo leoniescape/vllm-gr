@@ -248,7 +248,8 @@ class GDNCaptureState:
         # and capture. Populate their GDN columns outside the recorded forward.
         rows = input_batch.num_reqs
         for offset, group in enumerate(self.groups):
-            block_tables[group][:rows, 0].copy_(self.slots[:rows, offset])
+            # With prefix caching, native code reads the column of the last block.
+            block_tables[group][:rows].copy_(self.slots[:rows, offset, None])
         # Even a one-token fresh prompt must be classified as a Prefill.
         batch = replace(
             input_batch, is_prefilling_np=np.ones(rows, dtype=np.bool_), has_prefill=True

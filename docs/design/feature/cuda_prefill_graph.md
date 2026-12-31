@@ -77,7 +77,10 @@ bucket, where GDN uses the current batch metadata, then falls back to
 the unpadded native forward.
 
 During startup, GDN needs a distinct writable slot for each synthetic
-request and cache group. The Worker borrows nonzero slots during exclusive
+request and cache group. The slot fills the request's whole row in
+the group's block table, because native code reads the column of the last
+block when prefix caching is on.
+The Worker borrows nonzero slots during exclusive
 KV sizing and returns them before calibration. Capture reserves only
 the rows needed by its plan. PIECEWISE warmup uses at most the largest
 admitted Beam batch. The native profiler sizes its temporary cache for

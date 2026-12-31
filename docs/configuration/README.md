@@ -559,8 +559,14 @@ Start from the [Qwen3.5 configuration](#qwen35-text-beam-search-on-cuda), then:
 - Set `VLLM_BATCH_INVARIANT=1` in the environment before the engine starts.
   Startup fails without it, because the default kernels round differently when
   Prefill runs only the new tokens.
-- Keep `enforce_eager=True`. CUDA graphs do not support a saved Qwen3.5
-  history yet.
+- Optionally enable the Prefill and Decode graphs as described above. Use
+  `"FULL_AND_PIECEWISE"` or `"PIECEWISE"` for Prefill, because
+  `VLLM_BATCH_INVARIANT=1` turns off FULL capture for GDN. With `"FULL"` alone
+  or `VLLM_USE_BREAKABLE_CUDAGRAPH=0`, Prefill runs eagerly. Prefill replays the
+  smallest bucket that fits the tokens after the checkpoint, and runs eagerly
+  if none fits. The default buckets start at 128. If most suffixes are shorter,
+  set `gr.prefill_token_buckets` to a list that also includes smaller sizes.
+  This list replaces the default.
 - Set `enable_prefix_caching=True`.
 - Set `prefix_match_unit=64`. The example uses `max_model_len=512`, which is
   shorter than the default checkpoint interval of the FlashInfer GDN backend
@@ -588,8 +594,10 @@ space for a new export and evicts idle histories in the usual LRU order.
 After allocation, it skips the export only if an equal or longer checkpoint
 for the same history version is still resident.
 
-The [integration test](../../tests/e2e/test_qwen35_hybrid_user_kv_gpu.py) compares
-ordered item IDs and scores with a full Prefill in a separate process.
+The [integration test](../../tests/e2e/test_qwen35_hybrid_user_kv_gpu.py) requires
+ordered item IDs and scores to equal an eager full Prefill in a separate
+process, with and without graphs. It includes padded Prefill graphs under
+`VLLM_BATCH_INVARIANT=1`.
 
 ## Constraint table
 

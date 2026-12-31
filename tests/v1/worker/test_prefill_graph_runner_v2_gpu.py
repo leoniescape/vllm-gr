@@ -3,6 +3,7 @@
 """Unified V2 Prefill plan, capture publication, fallback and instance isolation."""
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
 
@@ -747,6 +748,32 @@ def test_gdn_sizing_slots_follow_requests_across_reordering(
             assert torch.equal(tables[0][:, column], ids * 2 + 1)
             assert torch.equal(tables[2][:, column], ids * 2 + 2)
         assert not tables[1].any()
+
+
+@dataclass
+class _CaptureBatch:
+    num_reqs: int
+    is_prefilling_np: Any
+    has_prefill: bool
+
+
+@pytest.mark.l1  # type: ignore[misc]
+def test_gdn_capture_slots_fill_every_block_column() -> None:
+    from vllm_gr.v1.worker.cuda.v2.gdn_prefill import GDNCaptureState
+
+    state = object.__new__(GDNCaptureState)
+    state.state = SimpleNamespace(prepare_attn=lambda *args, **kwargs: args[2])
+    state.groups = (0, 2)
+    state.full_groups = []
+    state.slots = torch.tensor([[1, 2], [3, 4]], dtype=torch.int32)
+    # Native code clears the tables before each capture. Prefix caching reads the
+    # column of the last block, which is not column 0 for a long dummy prompt.
+    tables = tuple(torch.zeros(3, 4, dtype=torch.int32) for _ in range(3))
+    batch = _CaptureBatch(num_reqs=2, is_prefilling_np=None, has_prefill=False)
+    result = state.prepare_attn(batch, None, tables, None, [], None)
+    assert result[0].tolist() == [[1] * 4, [3] * 4, [0] * 4]
+    assert result[2].tolist() == [[2] * 4, [4] * 4, [0] * 4]
+    assert not result[1].any()
 
 
 pytestmark = pytest.mark.cpu_test
